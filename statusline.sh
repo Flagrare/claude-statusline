@@ -562,12 +562,16 @@ git_diff_stats_segment() {
 }
 
 # PR link for the current branch via `gh`, rendered as an OSC8 hyperlink.
-# Cache-only — never blocks the render. Background-refreshes when the cache
-# is stale (>60s). First render after enabling shows nothing until cache fills.
+# Cache-only — never blocks the render. First render after enabling shows
+# nothing until cache fills.
 pr_link_segment() {
   local target=$1 branch=$2
   command -v gh >/dev/null 2>&1 || return
   [ -z "$branch" ] && return
+  local default_branch
+  default_branch=$(git -C "$target" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)
+  default_branch=${default_branch#origin/}
+  [ "$branch" = "${default_branch:-main}" ] && return
   local state_dir="$CLAUDE_DIR/.statusline-state"
   mkdir -p "$state_dir" 2>/dev/null || return
   # Sanitize branch (may contain `/`) and combine with repo basename for a unique key.
@@ -576,13 +580,13 @@ pr_link_segment() {
   safe_branch=${branch//\//_}
   cache_file="$state_dir/pr-${repo_base}-${safe_branch}.json"
 
-  # Stale check: 60s TTL. On miss/stale, background-refresh and serve stale (if any).
-  local fresh=false mtime
-  if [ -f "$cache_file" ]; then
-    mtime=$(stat -f %m "$cache_file" 2>/dev/null || stat -c %Y "$cache_file" 2>/dev/null || echo 0)
-    [ $(( $(date +%s) - mtime )) -lt 60 ] && fresh=true
-  fi
-  if [ "$fresh" != "true" ]; then
+  # Each lookup spends the hourly GraphQL quota that every session shares, so the
+  # attempt is stamped before it runs: a branch with no PR, or a failing gh, waits
+  # out the TTL too. Only an open PR changes often enough for the short one.
+  local stamp="${cache_file}.checked" ttl=300 mtime
+  grep -q '"state":"OPEN"' "$cache_file" 2>/dev/null && ttl=60
+  mtime=$(stat -f %m "$stamp" 2>/dev/null || stat -c %Y "$stamp" 2>/dev/null || echo 0)
+  if [ $(( $(date +%s) - mtime )) -ge "$ttl" ] && touch "$stamp" 2>/dev/null; then
     ( cd "$target" 2>/dev/null && \
       gh pr view --json url,state,number 2>/dev/null > "${cache_file}.tmp" && \
       mv "${cache_file}.tmp" "$cache_file" ) >/dev/null 2>&1 &

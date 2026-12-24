@@ -3,7 +3,7 @@ Toggle the PR link display in the statusline. Pass "on"/"true" to enable or "off
 Adds a `#1234` segment, OSC8-hyperlinked to the PR's URL, when the current branch has an associated GitHub PR. Color-coded by state: green (open), gray (draft), cyan (merged), red (closed).
 
 **How it works**
-- Calls `gh pr view --json url,state,number` in the background and writes the result to `~/.claude/.statusline-state/pr-<repo>-<branch>.json`. Cache TTL is 60s.
+- Calls `gh pr view --json url,state,number` in the background and writes the result to `~/.claude/.statusline-state/pr-<repo>-<branch>.json`. An open PR refreshes every 60s and anything else every 5 minutes.
 - The statusline renders only from the cache, so it never blocks on the network. First render after enabling shows nothing — the second render picks up the freshly-cached value.
 
 **Requirements**
